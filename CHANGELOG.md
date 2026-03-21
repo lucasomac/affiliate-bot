@@ -5,6 +5,42 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [1.0.2] - 2026-03-21
+
+### Fixed
+- `bot/handlers/link_handler.py` — substituído `ParseMode.MARKDOWN` por `ParseMode.HTML` em todos os handlers. URLs de afiliados contêm caracteres como `_` que o Markdown do Telegram interpreta como formatação, causando `BadRequest: Can't parse entities`. HTML é imune a esse problema pois ignora `_` em texto puro. Adicionada função `_escape_html()` para proteger textos dinâmicos contra os caracteres reservados `&`, `<` e `>`
+
+---
+
+## [1.0.2] - 2026-03-21
+
+### Fixed
+- `bot/handlers/link_handler.py` — trocado `ParseMode.MARKDOWN` por `ParseMode.HTML` em todos os `reply_text`:
+  - URLs do Mercado Livre contêm `_`, `#`, `(` e `)` que o parser Markdown do Telegram interpreta como formatação, causando `BadRequest: Can't parse entities`
+  - HTML é imune a esses caracteres em URLs
+  - Adicionada função helper `_escape_html()` que escapa `&`, `<` e `>` em qualquer texto dinâmico inserido nas mensagens
+  - Todas as tags de formatação atualizadas: `*bold*` → `<b>bold</b>`, `` `code` `` → `<code>code</code>`
+
+---
+
+## [1.0.2] - 2026-03-21
+
+### Fixed
+- `bot/handlers/link_handler.py` — trocado `ParseMode.MARKDOWN` por `ParseMode.HTML` em todos os `reply_text`:
+  - Markdown interpreta caracteres especiais de URLs (`_`, `*`, `(`, `)`) como formatação, causando `BadRequest: Can't parse entities`
+  - HTML é agnóstico a esses caracteres e não quebra com URLs complexas do Mercado Livre
+  - Adicionada função `_esc()` para escapar `&`, `<`, `>` nas mensagens geradas dinamicamente
+  - Tags de formatação atualizadas: `*texto*` → `<b>texto</b>`, `` `código` `` → `<code>código</code>`
+
+---
+
+## [1.0.1] - 2026-03-21
+
+### Fixed
+- `bot/main.py` — compatibilidade com Python 3.10+/3.14: adicionado `asyncio.new_event_loop()` + `asyncio.set_event_loop()` explícito antes de `build_application()`, corrigindo `RuntimeError: There is no current event loop` que ocorria pois versões modernas do Python não criam mais o event loop automaticamente
+
+---
+
 ## [1.0.0] - 2026-03-21 🎉
 
 ### Added

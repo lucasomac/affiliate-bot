@@ -1,3 +1,5 @@
+import asyncio
+
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from bot.handlers.link_handler import start_handler, help_handler, link_handler
@@ -11,8 +13,8 @@ def build_application() -> Application:
     """
     Constrói e configura a aplicação do Telegram com todos os handlers registrados.
 
-    Separar a construção do 'run' facilita testes de integração futuros,
-    onde é possível construir a aplicação sem a executar.
+    Separar a construção do `run` facilita testes de integração futuros,
+    onde é possível construir a aplicação sem executá-la.
 
     Returns:
         Instância configurada do Application pronta para execução.
@@ -42,6 +44,11 @@ def main() -> None:
     configuração de webhook ou porta exposta.
     """
     logger.info("Iniciando Affiliate Bot...")
+
+    # Cria explicitamente o event loop — necessário para Python 3.10+
+    # Em Python 3.14 o asyncio.get_event_loop() não cria mais o loop automaticamente
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
 
     app = build_application()
 
