@@ -5,6 +5,37 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [1.1.1] - 2026-03-21
+
+### Added
+- `config/settings.py` — nova variável obrigatória `ML_AFFILIATE_WORD`
+- `platforms/mercadolivre/processor.py` — parâmetro `matt_word` incluído no link de afiliado com o valor de `ML_AFFILIATE_WORD`
+- `.env.example` — variável `ML_AFFILIATE_WORD` documentada
+
+---
+
+## [1.1.0] - 2026-03-21
+
+### Added
+- `platforms/base_platform.py` — novo dataclass `ProductData` com campos opcionais padronizados:
+  - `title`, `price`, `currency`, `condition`, `thumbnail`, `permalink`, `available_quantity`, `raw`
+  - Campo `raw` preserva a resposta bruta completa da API para inspeção
+  - `AffiliateResult` recebe campo opcional `product_data: ProductData`
+  - Método `fetch_product_data(product_code)` adicionado à `BasePlatform` — retorna `None` por padrão, plataformas sobrescrevem se possuírem API
+- `platforms/mercadolivre/processor.py` — implementação de `fetch_product_data`:
+  - Consulta `GET https://api.mercadolibre.com/items/{code}` (API pública, sem autenticação)
+  - Log `DEBUG` com resposta bruta (até 2000 chars) para inspeção
+  - Log `INFO` com status da requisição
+  - Tratamento de timeout e erros genéricos com fallback `None` (não quebra o fluxo)
+- `bot/handlers/link_handler.py` — resposta enriquecida com dados do produto:
+  - Chama `platform.fetch_product_data()` de forma genérica após o `process()`
+  - Exibe título, preço formatado (R$), condição e estoque quando disponíveis
+  - `_format_price()` — formata moeda em padrão BR (vírgula decimal, ponto milhar)
+  - `_format_condition()` — traduz `new`/`used` para PT-BR
+  - Mensagem degrada graciosamente se a API não retornar dados
+
+---
+
 ## [1.0.2] - 2026-03-21
 
 ### Fixed

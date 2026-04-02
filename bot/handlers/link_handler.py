@@ -1,10 +1,11 @@
 import re
+from typing import Optional
 from telegram import Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 from bot.middlewares.platform_router import PlatformRouter
-from platforms.base_platform import AffiliateResult
+from platforms.base_platform import AffiliateResult, ProductData
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -45,12 +46,51 @@ def _build_help_message() -> str:
     )
 
 
-def _build_result_message(result: AffiliateResult) -> str:
-    return (
-        f"✅ <b>Produto processado — {_escape_html(result.platform_name)}</b>\n\n"
-        f"🏷️ <b>Código do produto:</b>\n<code>{_escape_html(result.product_code)}</code>\n\n"
-        f"🔗 <b>Link de afiliado:</b>\n{_escape_html(result.affiliate_link)}"
+def _format_price(price: Optional[float], currency: Optional[str]) -> str:
+    """Formata preço com símbolo da moeda."""
+    if price is None:
+        return "—"
+    symbols = {"BRL": "R$", "USD": "US$", "ARS": "AR$"}
+    symbol = symbols.get(currency or "", currency or "")
+    return f"{symbol} {price:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _format_condition(condition: Optional[str]) -> str:
+    """Traduz a condição do produto para PT-BR."""
+    return {"new": "Novo", "used": "Usado", "not_specified": "Não informado"}.get(
+        condition or "", condition or "—"
     )
+
+
+def _build_result_message(result: AffiliateResult) -> str:
+    """
+    Monta a mensagem de resposta com os dados do produto.
+    Se `product_data` estiver disponível, exibe informações enriquecidas.
+    Caso contrário, exibe apenas o código e o link de afiliado.
+    """
+    pd: Optional[ProductData] = result.product_data
+    lines = []
+
+    # ── Cabeçalho ────────────────────────────────────────────────────────────
+    lines.append(f"✅ <b>Produto processado — {_escape_html(result.platform_name)}</b>\n")
+
+    # ── Dados enriquecidos (quando disponíveis) ───────────────────────────────
+    if pd:
+        if pd.title:
+            lines.append(f"📌 <b>Título:</b> {_escape_html(pd.title)}")
+        if pd.price is not None:
+            lines.append(f"💰 <b>Preço:</b> {_format_price(pd.price, pd.currency)}")
+        if pd.condition:
+            lines.append(f"📦 <b>Condição:</b> {_format_condition(pd.condition)}")
+        if pd.available_quantity is not None:
+            lines.append(f"🏭 <b>Estoque:</b> {pd.available_quantity} unidade(s)")
+        lines.append("")
+
+    # ── Dados de afiliado (sempre presentes) ─────────────────────────────────
+    lines.append(f"🏷️ <b>Código do produto:</b>\n<code>{_escape_html(result.product_code)}</code>\n")
+    lines.append(f"🔗 <b>Link de afiliado:</b>\n{_escape_html(result.affiliate_link)}")
+
+    return "\n".join(lines)
 
 
 def _build_error_message(error: Exception) -> str:
@@ -91,9 +131,10 @@ async def link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     Fluxo:
     1. Extrai a primeira URL da mensagem
-    2. Delega ao PlatformRouter para identificar a plataforma e processar
-    3. Responde com o código do produto e o link de afiliado formatados
-    4. Em caso de erro, responde com mensagem clara ao usuário
+    2. Delega ao PlatformRouter para processar (código + link de afiliado)
+    3. Consulta a API da plataforma para dados enriquecidos do produto
+    4. Responde com todas as informações disponíveis formatadas
+    5. Em caso de erro, responde com mensagem clara ao usuário
     """
     user = update.effective_user
     message_text = update.message.text or ""
@@ -112,14 +153,38 @@ async def link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     url = url_match.group(0).rstrip(")")
 
-    if _router.resolve(url) is None:
+    platform = _router.resolve(url)
+    if platform is None:
         await update.message.reply_text(_build_unsupported_message(), parse_mode=ParseMode.HTML)
         return
 
     try:
+        # Processa URL → código + link de afiliado
         result: AffiliateResult = _router.process(url)
 
-        await update.message.reply_text(_build_result_message(result), parse_mode=ParseMode.HTML)
+        # Enriquece com dados da API (genérico — funciona para qualquer plataforma)
+        product_data = await platform.fetch_product_data(result.product_code)
+        if product_data:
+            logger.info(
+                "Dados da API obtidos | plataforma=%s | título='%s' | preço=%s %s",
+                result.platform_name,
+                product_data.title,
+                product_data.price,
+                product_data.currency,
+            )
+        else:
+            logger.info(
+                "API não disponível ou sem dados | plataforma=%s | código=%s",
+                result.platform_name,
+                result.product_code,
+            )
+
+        result.product_data = product_data
+
+        await update.message.reply_text(
+            _build_result_message(result),
+            parse_mode=ParseMode.HTML,
+        )
 
         logger.info(
             "Resultado entregue | user_id=%s | platform=%s | code=%s",
@@ -138,3 +203,4 @@ async def link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             "🚨 Ocorreu um erro inesperado. Tente novamente mais tarde.",
             parse_mode=ParseMode.HTML,
         )
+

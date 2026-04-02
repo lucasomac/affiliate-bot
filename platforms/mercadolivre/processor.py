@@ -1,18 +1,21 @@
 from urllib.parse import urlparse, urlunparse, urlencode, parse_qs
+from typing import Optional
 
-from config.settings import settings
-from platforms.base_platform import BasePlatform, AffiliateResult
+import httpx
+
+from platforms.base_platform import BasePlatform, AffiliateResult, ProductData
 from platforms.mercadolivre.url_parser import (
     is_mercadolivre_url,
     extract_product_code,
 )
+from config.settings import settings
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Parâmetro de rastreamento oficial do programa de afiliados do ML
-# Referência: https://developers.mercadolivre.com.br/pt_br/afiliados
 _AFFILIATE_PARAM = "matt_tool"
+_AFFILIATE_WORD_PARAM = "matt_word"
+_API_BASE_URL = "https://api.mercadolibre.com/items"
 
 
 class MercadoLivrePlatform(BasePlatform):
@@ -23,9 +26,7 @@ class MercadoLivrePlatform(BasePlatform):
     - Reconhecer URLs do ML
     - Extrair o código do produto (MLB-XXXXXXXXX)
     - Gerar o link de afiliado com rastreamento
-
-    Para adicionar outra plataforma no futuro, basta criar uma classe
-    análoga a esta herdando de BasePlatform — sem alterar nada aqui.
+    - Consultar a API pública de catálogo para dados enriquecidos do produto
     """
 
     @property
@@ -46,24 +47,17 @@ class MercadoLivrePlatform(BasePlatform):
         """
         Gera o link de afiliado anexando o parâmetro de rastreamento à URL.
 
-        O parâmetro 'matt_tool' é o identificador oficial do afiliado no
+        O parâmetro `matt_tool` é o identificador oficial do afiliado no
         programa do Mercado Livre. A URL original é preservada integralmente;
         apenas o parâmetro de rastreamento é adicionado (ou sobrescrito, caso
         já exista na URL recebida).
-
-        Args:
-            url: URL original do produto no Mercado Livre.
-
-        Returns:
-            URL com o parâmetro `matt_tool=<affiliate_id>` adicionado.
         """
         parsed = urlparse(url)
 
-        # Preserva query params existentes, sobrescrevendo apenas o de afiliado
         existing_params = parse_qs(parsed.query, keep_blank_values=True)
         existing_params[_AFFILIATE_PARAM] = [settings.ML_AFFILIATE_ID]
+        existing_params[_AFFILIATE_WORD_PARAM] = [settings.ML_AFFILIATE_WORD]
 
-        # Reconstrói a query ‘string’ mantendo a ordem dos parâmetros originais
         flat_params = {k: v[0] for k, v in existing_params.items()}
         new_query = urlencode(flat_params)
 
@@ -73,7 +67,7 @@ class MercadoLivrePlatform(BasePlatform):
             parsed.path,
             parsed.params,
             new_query,
-            "",  # remove fragment (#âncora) para links limpos
+            "",
         ))
 
         logger.info(
@@ -83,6 +77,65 @@ class MercadoLivrePlatform(BasePlatform):
         )
         return affiliate_url
 
+    async def fetch_product_data(self, product_code: str) -> Optional[ProductData]:
+        """
+        Consulta a API pública de catálogo do Mercado Livre e retorna os dados
+        enriquecidos do produto.
+
+        Endpoint: GET https://api.mercadolibre.com/items/{product_code}
+        Não requer autenticação para itens públicos.
+
+        Args:
+            product_code: Código MLB do produto (ex: MLB123456789).
+
+        Returns:
+            ProductData preenchido com os campos disponíveis, ou None em caso de erro.
+        """
+        # Remove hífen para garantir compatibilidade com a API (MLB123 não MLB-123)
+        code = product_code.replace("-", "")
+        url = f"{_API_BASE_URL}/{code}"
+
+        logger.info("Consultando API | plataforma=%s | url=%s", self.name, url)
+
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(url)
+
+            logger.debug(
+                "Resposta da API | plataforma=%s | status=%s | body=%s",
+                self.name,
+                response.status_code,
+                response.text[:2000],  # limita o log a 2000 chars
+            )
+
+            if response.status_code != 200:
+                logger.warning(
+                    "API retornou status inesperado | plataforma=%s | status=%s",
+                    self.name,
+                    response.status_code,
+                )
+                return None
+
+            data = response.json()
+
+            return ProductData(
+                title=data.get("title"),
+                price=data.get("price"),
+                currency=data.get("currency_id"),
+                condition=data.get("condition"),
+                thumbnail=data.get("thumbnail"),
+                permalink=data.get("permalink"),
+                available_quantity=data.get("available_quantity"),
+                raw=data,
+            )
+
+        except httpx.TimeoutException:
+            logger.warning("Timeout ao consultar API | plataforma=%s | código=%s", self.name, code)
+            return None
+        except Exception as exc:
+            logger.exception("Erro ao consultar API | plataforma=%s | erro=%s", self.name, exc)
+            return None
+
     def process(self, url: str) -> AffiliateResult:
         """
         Sobrescreve o método base apenas para adicionar log detalhado.
@@ -90,7 +143,6 @@ class MercadoLivrePlatform(BasePlatform):
         """
         logger.info("Processando URL do %s: %s", self.name, url)
         result = super().process(url)
-        logger.info(
-            "Processamento concluído | código=%s", result.product_code
-        )
+        logger.info("Processamento concluído | código=%s", result.product_code)
         return result
+

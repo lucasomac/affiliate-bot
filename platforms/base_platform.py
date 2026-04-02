@@ -1,5 +1,22 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Optional, Dict, Any
+
+
+@dataclass
+class ProductData:
+    """
+    Dados enriquecidos do produto retornados pela API da plataforma.
+    Campos opcionais — cada plataforma preenche o que sua API disponibiliza.
+    """
+    title: Optional[str] = None
+    price: Optional[float] = None
+    currency: Optional[str] = None
+    condition: Optional[str] = None        # "new" | "used"
+    thumbnail: Optional[str] = None        # URL da imagem principal
+    permalink: Optional[str] = None        # URL canônica do produto
+    available_quantity: Optional[int] = None
+    raw: Dict[str, Any] = field(default_factory=dict)  # resposta bruta da API
 
 
 @dataclass
@@ -9,15 +26,16 @@ class AffiliateResult:
     product_code: str
     affiliate_link: str
     original_link: str
+    product_data: Optional[ProductData] = None  # preenchido se a API for chamada
 
 
 class BasePlatform(ABC):
     """
-    ‘Interface’ base que toda a plataforma de afiliados deve implementar.
+    Interface base que toda plataforma de afiliados deve implementar.
 
     Ao adicionar uma nova plataforma (ex: Shopee, Amazon), basta criar
     uma classe que herde de BasePlatform e implemente os três métodos abaixo.
-    O roteador detetará e usará a nova plataforma automaticamente.
+    O roteador detectará e usará a nova plataforma automaticamente.
     """
 
     @property
@@ -87,3 +105,18 @@ class BasePlatform(ABC):
             affiliate_link=affiliate_link,
             original_link=url,
         )
+
+    async def fetch_product_data(self, product_code: str) -> Optional[ProductData]:
+        """
+        Consulta a API da plataforma e retorna os dados enriquecidos do produto.
+
+        Método opcional — retorna None por padrão.
+        Plataformas que possuem API pública devem sobrescrever este método.
+
+        Args:
+            product_code: Código do produto extraído da URL.
+
+        Returns:
+            ProductData com os campos disponíveis, ou None se não implementado.
+        """
+        return None

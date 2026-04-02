@@ -1,5 +1,4 @@
 import os
-
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -24,6 +23,7 @@ class Settings:
 
     # ── Mercado Livre ──────────────────────────────
     ML_AFFILIATE_ID: str = _require("ML_AFFILIATE_ID")
+    ML_AFFILIATE_WORD: str = _require("ML_AFFILIATE_WORD")
 
     # ── Geral ──────────────────────────────────────
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").upper()
